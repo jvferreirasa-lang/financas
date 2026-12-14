@@ -272,8 +272,8 @@ const catIc=(c,s=40)=>{const[i,col]=catOf(c);return `<span class="ci" style="--c
 const TIPOS={corrente:['Conta corrente','bank'],poupanca:['Poupança / caixinha','piggy'],carteira:['Carteira / dinheiro','wallet'],invest:['Investimento','trend']};
 
 /* ================= estado ================= */
-const KINDS=['contas','cartoes','metas','orc'];
-const D={items:[],contas:[],cartoes:[],metas:[],orc:[],cfg:null};
+const KINDS=['contas','cartoes','metas','orc','regras'];
+const D={items:[],contas:[],cartoes:[],metas:[],orc:[],regras:[],cfg:null};
 let LOCAL=false,pseg='fluxo',ready=false,store=null,mode='',tab='inicio',V={...CUR},filt='tudo',q='',selCard=null,fatI=null,tpts=[];
 let C=new Map();const memo=(k,f)=>{if(!C.has(k))C.set(k,f());return C.get(k)};
 
@@ -338,7 +338,7 @@ function rowOcc(o,showDate){
   const it=o.it,e=it.tipo==='e',t=it.tipo==='t',cd=it.cartao&&cardBy(it.cartao);
   const late=!o.ok&&!cd&&o.date<TODAY;
   let where=t?`${esc(accBy(it.conta||DEF)?.nome||'?')} → ${esc(accBy(it.dest)?.nome||'?')}`:cd?esc(cd.nome):esc(accBy(it.conta||DEF)?.nome||'');
-  const meta=[showDate?dLbl(o.date):'',where,o.lab,late?`<span class="late">${e?'não recebido':'atrasado'}</span>`:''].filter(Boolean).join(' · ');
+  const meta=[it.rev?'<span style="color:var(--warn);font-weight:600">a revisar</span>':'',showDate?dLbl(o.date):'',where,o.lab,late?`<span class="late">${e?'não recebido':'atrasado'}</span>`:''].filter(Boolean).join(' · ');
   const icon=t?catIc('Transferência'):catIc(it.cat);
   const val=t?brl(it.valor):(e?'+':'−')+brl(Math.abs(o.v));
   const lead=cd?`<span class="chk" title="No cartão" style="color:var(--mute)">${ic('card',17)}</span>`:chk(o,'tog');
@@ -411,6 +411,7 @@ function renderInicio(){
     ${ins?`<div class="ins${ins[0]==='bad'?' bad':''}">${ic(ins[0]==='bad'?'alert':'spark',18)}<span>${ins[1]}</span></div>`:'<div style="height:14px"></div>'}
   </div></section>
   <div class="wrap">
+    ${(()=>{const n=D.items.filter(x=>x.rev).length;return n?`<button class="card row" style="margin-bottom:0;padding:12px 16px" data-act="gorev"><span class="ci" style="--c:var(--warn)">${ic('card',20)}</span><span class="rt"><b>${n} compra${n>1?'s':''} do Apple Pay para revisar</b><small>Confira a categoria com um toque</small></span>${ic('chR',18,2.2)}</button>`:''})()}
     <div class="duo"><div><small>A receber no mês</small><b class="n" style="color:var(--pos)">${brl(pend.rec)}</b></div><div><small>A pagar no mês</small><b class="n">${brl(pend.pag)}</b></div></div>
     ${i===CI?`<section class="card"><h3>Próximos 10 dias<button data-act="tab" data-t="extrato">Ver extrato</button></h3>
       ${up.length?up.slice(0,6).map(o=>rowOcc(o,true)).join(''):'<p class="empty" style="padding:10px">Nada pendente pelos próximos dias.</p>'}</section>`:''}
@@ -454,6 +455,7 @@ function extratoRows(){
   list=list.filter(o=>{
     const it=o.it;
     if(filt==='pend'&&(o.ok||(it&&it.cartao)))return false;
+    if(filt==='rev'&&(o.fat||!it.rev))return false;
     if(filt==='e'&&(o.fat||it.tipo!=='e'))return false;
     if(filt==='s'&&(o.fat||it.tipo!=='s'))return false;
     if(filt==='cartao'&&!(o.fat||it.cartao))return false;
@@ -470,8 +472,9 @@ function extratoRows(){
 function renderExtrato(){
   if(vEl.dataset.v!=='extrato'){
     shell('extrato',`<div class="wrap"><header class="ph"><h1>Extrato</h1><div id="emn"></div></header>
+    <button class="btn g full" style="height:44px;font-size:14.5px;margin-top:6px;background:var(--card)" data-act="ap">${ic('card',18)}Importar compras do Apple Pay</button>
     <div class="search">${ic('search',18)}<input id="q" type="search" placeholder="Buscar lançamento, categoria, conta" autocomplete="off"></div>
-    <div class="chips" id="fch">${[['tudo','Tudo'],['pend','Pendentes'],['e','Receitas'],['s','Despesas'],['cartao','Cartão']].map(([k,l])=>`<button data-act="filt" data-f="${k}" aria-pressed="${filt===k}">${l}</button>`).join('')}</div>
+    <div class="chips" id="fch">${[['tudo','Tudo'],['rev','A revisar'],['pend','Pendentes'],['e','Receitas'],['s','Despesas'],['cartao','Cartão']].map(([k,l])=>`<button data-act="filt" data-f="${k}" aria-pressed="${filt===k}">${l}</button>`).join('')}</div>
     <div class="sum" id="esum"></div><div id="elist"></div></div>`);
     const qi=$('#q');qi.value=q;qi.oninput=()=>{q=qi.value;C=new Map();extratoRows()};
   }
@@ -698,7 +701,7 @@ function openTx(o,preset={}){
       if(!x.cartao){const key=o?o.key:dt.slice(0,7),okNow=$('#fOk').checked,a=accBy(x.conta||DEF);
         const pk=parse(key+'-01'),oa=occ({...x,ok:{}},pk.y,pk.m),autoOk=!!(oa&&oa.okv==='a');
         if(okNow){if(autoOk)delete x.ok[key];else if(!x.ok[key])x.ok[key]=(a&&dt<=a.data)?'h':Date.now()}else{if(autoOk)x.ok[key]=0;else delete x.ok[key]}}
-      put('items',x);closeSheet();toast(o?'Lançamento atualizado':'Lançamento adicionado')};
+      delete x.rev;put('items',x);closeSheet();toast(o?'Lançamento atualizado':'Lançamento adicionado')};
     if(o){if($('#fX'))arm($('#fX'),()=>{closeSheet();del('items',it.id);toast('Excluído')});
       if($('#fE'))$('#fE').onclick=()=>{const p=parse(o.date),k=mIdx(p.y,p.m)-1,x={...it,fim:kOf(k)};closeSheet();if(x.fim<it.data.slice(0,7))del('items',it.id);else put('items',x);toast('Encerrado a partir deste mês')}}
   });
@@ -784,7 +787,7 @@ function openSave(g){
 
 /* ================= backup ================= */
 function exportB(){
-  const data=JSON.stringify({app:'financas',v:2,at:TODAY,items:D.items,contas:D.contas,cartoes:D.cartoes,metas:D.metas,orc:D.orc,cfg:D.cfg});
+  const data=JSON.stringify({app:'financas',v:2,at:TODAY,items:D.items,contas:D.contas,cartoes:D.cartoes,metas:D.metas,orc:D.orc,regras:D.regras,cfg:D.cfg});
   const name=`financas-backup-${TODAY}.json`;
   if(!LOCAL){navigator.clipboard.writeText(data).then(()=>toast('Backup copiado. No outro app, use Importar e cole.'),()=>toast('Não consegui copiar.'));return}
   (async()=>{try{const f=new File([data],name,{type:'application/json'});if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e.name==='AbortError')return}
@@ -806,6 +809,47 @@ async function importAll(d){
     for(const x of D[k])if(!nw.some(y=>y.id===x.id)){try{await store.del(k,x.id)}catch(e){}}
     D[k]=nw;for(const x of nw){try{await store.put(k,x)}catch(e){}}}
   if(d.cfg&&!D.cfg)D.cfg=d.cfg;tab='inicio';render();toast('Backup restaurado');
+}
+
+/* ================= Apple Pay (via Atalhos do iPhone) ================= */
+/* cada linha do arquivo: data | valor | estabelecimento | cartão da Carteira */
+const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)};
+function parseAP(txt){const out=[];for(const raw of String(txt).split(/\r?\n/)){const line=raw.trim();if(!line)continue;const p=line.split('|').map(x=>x.trim());if(p.length<3)continue;
+  const v=Math.abs(num(p[1]));if(!(v>0))continue;let date=TODAY,m=p[0].match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(m)date=`${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;else{m=p[0].match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);if(m)date=`${m[3].length===2?'20'+m[3]:m[3]}-${pad(+m[2])}-${pad(+m[1])}`}
+  out.push({h:hsh(line),date,valor:r2(v),loja:p[2]||'Compra',cartao:p[3]||''})}return out}
+const mapOf=w=>{const r=D.regras.find(x=>x.id==='w_'+hsh(w||'?'));if(!r)return null;return(r.meio.startsWith('c:')?cardBy(r.meio.slice(2)):accBy(r.meio.slice(2)))?r.meio:null};
+function openAP(){
+  openSheet(`<h3>Importar do Apple Pay</h3><p class="hint">Escolha o arquivo <b>financas-compras.txt</b> (iCloud Drive › Atalhos), ou cole as linhas abaixo.</p>
+    <button class="btn p full" id="apF">${ic('plus',18)}Escolher arquivo</button><input type="file" id="apFile" accept=".txt,text/plain" class="hide">
+    <label>Ou cole aqui<textarea class="f" id="apT" style="height:96px;padding:10px;font-size:13px" placeholder="2026-12-14 12:30 | R$ 42,90 | Padaria | Nubank"></textarea></label>
+    <button class="btn g full" id="apGo">Importar texto colado</button>
+    <p class="hint">Compras já importadas são ignoradas, então pode importar o mesmo arquivo quantas vezes quiser.</p>`,()=>{
+    $('#apF').onclick=()=>$('#apFile').click();
+    $('#apFile').onchange=async e=>{const f=e.target.files[0];if(f)runAP(await f.text())};
+    $('#apGo').onclick=()=>runAP($('#apT').value)});
+}
+function askMap(ws,done){
+  openSheet(`<h3>Qual é esse cartão?</h3><p class="hint">Só na primeira vez: diga a qual cartão ou conta do app corresponde cada cartão da Carteira.</p>
+    ${ws.map((w,j)=>`<label>${esc(w||'(sem nome)')}<select class="f" data-w="${j}">${D.cartoes.map(c=>`<option value="c:${esc(c.id)}">${esc(c.nome)} · crédito</option>`).join('')}${accs().map(a=>`<option value="a:${esc(a.id)}">${esc(a.nome)} · débito</option>`).join('')}</select></label>`).join('')}
+    <button class="btn p full" id="mpS">Salvar e importar</button>`,()=>{
+    $('#mpS').onclick=()=>{$$('#shb select[data-w]').forEach(sl=>{const w=ws[+sl.dataset.w];put('regras',{id:'w_'+hsh(w||'?'),wallet:w,meio:sl.value})});done()}});
+}
+function runAP(txt){
+  const rows=parseAP(txt);if(!rows.length)return toast('Não achei compras nesse texto.');
+  const seen=new Set(D.regras.find(x=>x.id==='apseen')?.hs||[]);
+  const novos=rows.filter(r=>!seen.has(r.h)&&!D.items.some(x=>x.id==='ap'+r.h));
+  if(!novos.length){closeSheet();return toast('Nenhuma compra nova.')}
+  const unk=[...new Set(novos.map(r=>r.cartao))].filter(w=>!mapOf(w));
+  if(unk.length)return askMap(unk,()=>runAP(txt));
+  for(const r of novos){
+    const prev=[...D.items].reverse().find(x=>x.tipo==='s'&&!x.rev&&(x.desc||'').toLowerCase()===r.loja.toLowerCase());
+    const meio=mapOf(r.cartao),x={id:'ap'+r.h,tipo:'s',desc:r.loja,valor:r.valor,data:r.date,cat:prev?.cat||'Outros',rep:'unica',ok:{},rev:true};
+    if(meio.startsWith('c:'))x.cartao=meio.slice(2);else{x.conta=meio.slice(2);x.ok[r.date.slice(0,7)]=Date.now()}
+    put('items',x)}
+  put('regras',{id:'apseen',hs:[...seen,...novos.map(r=>r.h)].slice(-3000)});
+  closeSheet();toast(`${novos.length} compra${novos.length>1?'s':''} importada${novos.length>1?'s':''}`);
+  const p=parse(novos[novos.length-1].date);V={y:p.y,m:p.m};filt='rev';tab='extrato';vEl.dataset.v='';render();window.scrollTo(0,0);
 }
 
 /* ================= exemplo ================= */
@@ -865,6 +909,8 @@ document.addEventListener('click',e=>{
   else if(a==='sample')sample();
   else if(a==='pseg'){pseg=ds.s;render()}
   else if(a==='bexp')exportB();
+  else if(a==='ap')openAP();
+  else if(a==='gorev'){const r=D.items.filter(x=>x.rev).sort((a,b)=>a.data<b.data?1:-1)[0];if(r){const p=parse(r.data);V={y:p.y,m:p.m}}filt='rev';tab='extrato';vEl.dataset.v='';render();window.scrollTo(0,0)}
   else if(a==='bimp')openImport();
   else if(a==='tpl'){const t=(window.__tpl||[])[+ds.j];if(t)openTx(null,{tpl:t})}
   else if(a==='gomes'){const i=+ds.i;V={y:yOf(i),m:mOf(i)};tab='inicio';render();window.scrollTo(0,0)}
